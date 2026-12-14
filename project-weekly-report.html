@@ -137,7 +137,8 @@ header.top{padding:10px max(20px,calc((100vw - 1868px)/2))}
 .field label,.label,.stake-heading{font-size:13px}
 .field input,.field select{font-size:14px}
 .card-head h2{font-size:14px}
-.rich-text{font-size:15px}
+.rich-text{font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.rich-text p,.rich-text ul,.rich-text ol{margin:0}
 .priority-layout{grid-template-columns:minmax(0,1fr) minmax(365px,20%)}
 .priority-layout>.status-panel{align-self:start}
 .status-panel>.card-body{grid-template-rows:auto;flex:none}
@@ -181,6 +182,7 @@ header.top{padding:10px max(20px,calc((100vw - 1868px)/2))}
 .meeting-frame{display:block;width:100%;flex:1;min-height:0;border:1px solid var(--line);background:white}
 .rich-toolbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:0 0 5px}
 .rich-toolbar .hint{margin:0 4px 0 0}
+.rich-limit-message:not(:empty){width:100%;color:#a9353a}
 .rich-color{width:28px;height:26px;padding:0;border:1px solid #c9d9df;border-radius:4px;background:white;font-weight:800;line-height:1}
 .rich-format{height:26px;padding:0 7px;border:1px solid #c9d9df;border-radius:4px;background:white;font-weight:700;line-height:1}
 .rich-color:focus-visible,.rich-format:focus-visible{outline:2px solid #007f73;outline-offset:2px}
@@ -528,7 +530,7 @@ function validate(r) {
     if(p==="new"&&levels[q]>=2&&levels[r.indicators.Quality[p]]<levels[q]) add(`When ${indicator} is ${labels[q]}, Quality must be ${labels[q]} or more severe this week.`);
   }
   if((r.indicators.Overall.new==="Yellow"||r.indicators.Overall.new==="Red")&&!r.keyRiskReason) add("Select a Key Risk Reason when Overall is AMBER or RED.");
-  if(r.keyRiskReason&&!keyRiskReasons.includes(r.keyRiskReason)) add(legacyKeyRiskReasons.includes(r.keyRiskReason)?"Key Risk Reason uses a legacy value; select a current reason.":"Key Risk Reason is not supported.");
+  if(r.keyRiskReason&&!keyRiskReasons.includes(r.keyRiskReason)&&!legacyKeyRiskReasons.includes(r.keyRiskReason)) add("Key Risk Reason is not supported.");
   r.stakeholders.forEach((s,i)=>{
     if(!groupsFor(app?"application":"project").includes(s.group)||!s.name.trim()||!levels[s.status]) add(`Stakeholder row ${i+1} requires a supported group, name, and traffic light.`);
   });
@@ -684,7 +686,7 @@ function load(r) {
     const legacy=document.createElement("option"); legacy.value=r.qg; legacy.textContent=`Legacy value: ${r.qg} (review and select a supported gate)`; legacy.dataset.legacy="true"; $("qg").appendChild(legacy);
   }
   if(r.keyRiskReason&&legacyKeyRiskReasons.includes(r.keyRiskReason)) {
-    const legacy=document.createElement("option"); legacy.value=r.keyRiskReason; legacy.textContent=`Legacy value: ${r.keyRiskReason} (select a current reason)`; legacy.dataset.legacy="true"; $("keyRiskReason").appendChild(legacy);
+    const legacy=document.createElement("option"); legacy.value=r.keyRiskReason; legacy.textContent=`Previous value: ${r.keyRiskReason}`; legacy.dataset.legacy="true"; $("keyRiskReason").appendChild(legacy);
   }
   textFields.forEach(id=>{
     if(id==="statusAndRisks"||id==="nextStepsAndMitigations") $(id).innerHTML=sanitizeRichHtml(r[id]);
@@ -696,9 +698,11 @@ function load(r) {
   setStakeholders(r.stakeholders);
   $("milestones").replaceChildren(); (milestones.length?milestones:[{}]).forEach(m=>addGanttRow(m));
   refreshValidation(); renderGantt(); showTab(type==="application"?"application":"report");
+  $("report").querySelectorAll(".rich-text").forEach(editor=>{if(editor.parentElement.querySelector(".rich-limit-message")) enforceRichLimit(editor,null);});
 }
 function blank() {
   richSelections.clear();
+  $("report").querySelectorAll(".rich-limit-message").forEach(message=>message.textContent="");
   $("qg").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
   $("entity").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
   $("keyRiskReason").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
@@ -861,6 +865,43 @@ function renderDashboard() {
 const presentationSource="<!doctype html>"+document.documentElement.outerHTML;
 initialize(); blank();
 const richColors=[["Default","#172b3a"],["Red","#c62828"],["Amber","#9a6700"],["Green","#087443"],["Blue","#155bb5"],["Purple","#7135a5"]];
+const maxRichLines=16;
+function richLineCount(editor) {
+  const style=getComputedStyle(editor), copy=editor.cloneNode(true);
+  copy.removeAttribute("id"); copy.removeAttribute("data-placeholder"); copy.removeAttribute("contenteditable");
+  Object.assign(copy.style,{position:"fixed",left:"-10000px",top:"0",visibility:"hidden",height:"auto",minHeight:"0",maxHeight:"none",overflow:"visible",boxSizing:"content-box",padding:"0",border:"0",width:`${editor.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)}px`});
+  editor.parentElement.append(copy);
+  const height=copy.getBoundingClientRect().height, lineHeight=parseFloat(style.lineHeight);
+  copy.remove();
+  return Math.max(1,Math.ceil(height/lineHeight-0.01));
+}
+function richSnapshot(editor) {
+  const selection=window.getSelection();
+  const path=node=>{const parts=[];while(node!==editor){const parent=node.parentNode;parts.unshift([...parent.childNodes].indexOf(node));node=parent;}return parts;};
+  let saved=null;
+  if(selection.rangeCount&&editor.contains(selection.anchorNode)&&editor.contains(selection.focusNode)) {
+    const range=selection.getRangeAt(0);
+    saved={start:path(range.startContainer),startOffset:range.startOffset,end:path(range.endContainer),endOffset:range.endOffset};
+  }
+  return {html:editor.innerHTML,lines:richLineCount(editor),selection:saved};
+}
+function enforceRichLimit(editor,before) {
+  const lines=richLineCount(editor);
+  const message=editor.parentElement.querySelector(".rich-limit-message");
+  if(before&&lines>maxRichLines&&lines>before.lines) {
+    editor.innerHTML=before.html;
+    if(before.selection) {
+      const get=path=>path.reduce((node,index)=>node.childNodes[index],editor), s=before.selection;
+      const range=document.createRange();range.setStart(get(s.start),s.startOffset);range.setEnd(get(s.end),s.endOffset);
+      const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+      rememberRichSelection(editor);
+    }
+    message.textContent=`Maximum ${maxRichLines} displayed lines. The last change was not applied.`;
+    return false;
+  }
+  message.textContent=lines>maxRichLines?`This existing content exceeds ${maxRichLines} displayed lines. Shorten it before adding lines.`:"";
+  return true;
+}
 function rememberRichSelection(editor) {
   const selection=window.getSelection();
   if(selection.rangeCount&&editor.contains(selection.anchorNode)&&editor.contains(selection.focusNode)) richSelections.set(editor.id,selection.getRangeAt(0).cloneRange());
@@ -868,6 +909,9 @@ function rememberRichSelection(editor) {
 document.addEventListener("selectionchange",()=>document.querySelectorAll("#report .rich-text").forEach(rememberRichSelection));
 $("report").querySelectorAll(".rich-text").forEach(editor=>{
   const toolbar=editor.parentElement.querySelector(".rich-toolbar");
+  const message=document.createElement("span");message.className="hint rich-limit-message";message.setAttribute("role","status");editor.parentElement.appendChild(message);
+  const limitHint=document.createElement("span");limitHint.className="hint rich-limit-hint";limitHint.textContent="Maximum 16 displayed lines (including wrapped lines).";editor.parentElement.appendChild(limitHint);
+  let before=null, composing=null, managed=false;
   function format(command,value,requiresSelection=false) {
     let range=richSelections.get(editor.id);
     if(range&&!editor.contains(range.commonAncestorContainer)) range=null;
@@ -876,8 +920,11 @@ $("report").querySelectorAll(".rich-text").forEach(editor=>{
     const selection=window.getSelection();
     if(!range) {range=document.createRange();range.selectNodeContents(editor);range.collapse(false);}
     selection.removeAllRanges(); selection.addRange(range);
-    if(!document.execCommand(command,false,value)) {alert("The browser could not apply the formatting.");return;}
+    const previous=richSnapshot(editor);managed=true;
+    const applied=document.execCommand(command,false,value);managed=false;
+    if(!applied) {alert("The browser could not apply the formatting.");return;}
     if(command==="insertUnorderedList") flattenNestedLists(editor);
+    if(!enforceRichLimit(editor,previous)) {refreshValidation();return;}
     rememberRichSelection(editor); refreshValidation();
   }
   for(const [text,name,command] of [["B","Bold","bold"],["• List","Bullet list","insertUnorderedList"]]) {
@@ -895,16 +942,25 @@ $("report").querySelectorAll(".rich-text").forEach(editor=>{
     button.addEventListener("click",()=>format("foreColor",color,true));
     toolbar.appendChild(button);
   });
-  editor.addEventListener("beforeinput",event=>{if(event.inputType==="formatIndent") event.preventDefault();});
+  editor.addEventListener("compositionstart",()=>{composing=richSnapshot(editor);});
+  editor.addEventListener("compositionend",()=>{const previous=composing;composing=null;enforceRichLimit(editor,previous);refreshValidation();});
+  editor.addEventListener("beforeinput",event=>{
+    if(event.inputType==="formatIndent") {event.preventDefault();return;}
+    if(!managed&&!composing) before=richSnapshot(editor);
+  });
+  editor.addEventListener("input",()=>{if(!managed&&!composing) {enforceRichLimit(editor,before);before=null;}});
+  window.addEventListener("resize",()=>{if(editor.getClientRects().length) enforceRichLimit(editor,null);});
+  editor.addEventListener("paste",event=>{
+    event.preventDefault();
+    const clipboard=event.clipboardData;
+    const safeHtml=clipboard?.getData("text/html");
+    const safeContent=safeHtml?sanitizeRichHtml(safeHtml):escapeHtml(clipboard?.getData("text/plain")||"");
+    const previous=richSnapshot(editor);managed=true;
+    const applied=document.execCommand("insertHTML",false,safeContent);managed=false;
+    if(!applied) {alert("The browser could not paste the content.");return;}
+    flattenNestedLists(editor);enforceRichLimit(editor,previous);refreshValidation();
+  });
 });
-$("report").querySelectorAll(".rich-text").forEach(editor=>editor.addEventListener("paste",event=>{
-  event.preventDefault();
-  const clipboard=event.clipboardData;
-  const safeHtml=clipboard?.getData("text/html");
-  const safeContent=safeHtml?sanitizeRichHtml(safeHtml):escapeHtml(clipboard?.getData("text/plain")||"");
-  document.execCommand("insertHTML",false,safeContent);
-  flattenNestedLists(editor);
-}));
 $("report").addEventListener("input",()=>{refreshValidation();renderGantt();}); $("report").addEventListener("change",()=>{refreshValidation();renderGantt();});
 $("addStakeholder").onclick=()=>{addStakeRow();refreshValidation();};
 $("addMilestone").onclick=()=>{addGanttRow();refreshValidation();renderGantt();};
@@ -957,7 +1013,7 @@ $("meetingFrame").onload=()=>{
   const frame=$("meetingFrame");
   if(!frame.srcdoc) return;
   const style=frame.contentDocument.createElement("style");
-  style.textContent="header.top,.tabs,#dashboard,#meeting,#report button,#report .rich-toolbar,#report .traffic-rules{display:none!important}main{margin:0 auto}#report input:disabled,#report select:disabled{opacity:1;color:var(--ink);-webkit-text-fill-color:currentColor}#report .indicator[data-value='Green']{color:var(--green)}#report .indicator[data-value='Yellow']{color:var(--yellow)}#report .indicator[data-value='Red']{color:var(--red)}";
+  style.textContent="header.top,.tabs,#dashboard,#meeting,#report button,#report .rich-toolbar,#report .rich-limit-message,#report .rich-limit-hint,#report .traffic-rules{display:none!important}main{margin:0 auto}#report .status-panel .rich-text{height:auto;min-height:0;max-height:none;overflow:visible;flex:none}#report input:disabled,#report select:disabled{opacity:1;color:var(--ink);-webkit-text-fill-color:currentColor}#report .indicator[data-value='Green']{color:var(--green)}#report .indicator[data-value='Yellow']{color:var(--yellow)}#report .indicator[data-value='Red']{color:var(--red)}";
   frame.contentDocument.head.append(style); meetingFrameReady=true; showMeetingProject();
 };
 $("meetingPrev").onclick=()=>{meetingIndex--; showMeetingProject();};
