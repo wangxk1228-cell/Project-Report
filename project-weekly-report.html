@@ -179,6 +179,10 @@ header.top{padding:10px max(20px,calc((100vw - 1868px)/2))}
 .meeting-view{position:fixed;inset:0;z-index:20;background:var(--bg);padding:12px;display:flex;flex-direction:column}
 .meeting-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .meeting-frame{display:block;width:100%;flex:1;min-height:0;border:1px solid var(--line);background:white}
+.rich-toolbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:0 0 5px}
+.rich-toolbar .hint{margin:0 4px 0 0}
+.rich-color{width:28px;height:26px;padding:0;border:1px solid #c9d9df;border-radius:4px;background:white;font-weight:800;line-height:1}
+.rich-color:focus-visible{outline:2px solid #007f73;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -211,8 +215,8 @@ header.top{padding:10px max(20px,calc((100vw - 1868px)/2))}
   </div>
   <div class="priority-layout full">
     <section class="card status-panel"><div class="card-head"><h2>01 / STATUS, RISKS, NEXT STEPS & MITIGATIONS</h2><span class="hint">Primary update area · Organize progress, risks, and actions as needed</span></div><div class="card-body status-grid">
-      <div class="field"><label for="statusAndRisks">Status & Key Risks *</label><div id="statusAndRisks" class="rich-text" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Status and key risks" data-placeholder="Summarize current work and progress, key risks or issues, and their impact"></div></div>
-      <div class="field"><label for="nextStepsAndMitigations">Next Steps & Mitigations *</label><div id="nextStepsAndMitigations" class="rich-text" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Next steps and mitigations" data-placeholder="Describe upcoming work and risk responses, including owners and target dates"></div></div>
+      <div class="field"><label for="statusAndRisks">Status & Key Risks *</label><div class="rich-toolbar" role="group" aria-label="Status and key risks text color"><span class="hint">Select text, then choose a color:</span></div><div id="statusAndRisks" class="rich-text" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Status and key risks" data-placeholder="Summarize current work and progress, key risks or issues, and their impact"></div></div>
+      <div class="field"><label for="nextStepsAndMitigations">Next Steps & Mitigations *</label><div class="rich-toolbar" role="group" aria-label="Next steps and mitigations text color"><span class="hint">Select text, then choose a color:</span></div><div id="nextStepsAndMitigations" class="rich-text" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Next steps and mitigations" data-placeholder="Describe upcoming work and risk responses, including owners and target dates"></div></div>
     </div></section>
     <div class="indicator-stack">
     <section class="card traffic-section"><div class="card-head"><h2>02 / TRAFFIC LIGHT INDICATORS</h2></div><div class="card-body traffic-section-body">
@@ -316,6 +320,7 @@ const maxStakeholderRows = 10;
 let reports = [];
 let editorType="project";
 const editorDrafts={project:null,application:null};
+const richSelections=new Map();
 let meetingReports = [], meetingOrder = [], meetingIndex = 0, meetingFrameReady = false;
 let stakeholderRowSequence = 0;
 
@@ -325,7 +330,7 @@ function groupsFor(type) {return type==="application"?applicationGroups:groups;}
 function displayDate(date) {return date.replaceAll("-","/");}
 function sanitizeRichHtml(html) {
   const parsed=new DOMParser().parseFromString(`<body>${html}</body>`,"text/html");
-  const allowed=new Set(["B","STRONG","I","EM","U","BR","DIV","P","UL","OL","LI"]);
+  const allowed=new Set(["B","STRONG","I","EM","U","BR","DIV","P","UL","OL","LI","SPAN","FONT"]);
   const blockElements=new Set(["ADDRESS","ARTICLE","BLOCKQUOTE","FOOTER","H1","H2","H3","H4","H5","H6","HEADER","PRE","SECTION","TR"]);
   const blocked=new Set(["SCRIPT","STYLE","IFRAME","OBJECT","SVG","MATH"]);
   const clean=node=>{
@@ -334,7 +339,10 @@ function sanitizeRichHtml(html) {
     if(blocked.has(node.tagName)) return document.createDocumentFragment();
     const children=[...node.childNodes].map(clean);
     if(!allowed.has(node.tagName)&&!blockElements.has(node.tagName)){const fragment=document.createDocumentFragment();children.forEach(child=>fragment.append(child));return fragment;}
-    const element=document.createElement(blockElements.has(node.tagName)?"div":node.tagName.toLowerCase());children.forEach(child=>element.append(child));return element;
+    const element=document.createElement(blockElements.has(node.tagName)?"div":node.tagName==="FONT"?"span":node.tagName.toLowerCase());
+    const color=node.style.color||(node.tagName==="FONT"?node.getAttribute("color"):"");
+    if(color) element.style.color=color;
+    children.forEach(child=>element.append(child));return element;
   };
   const output=document.createElement("div");[...parsed.body.childNodes].map(clean).forEach(node=>output.append(node));
   return output.innerHTML;
@@ -649,6 +657,7 @@ function load(r) {
     return;
   }
   if(editorType!==type) {editorDrafts[editorType]=collect(); configureEditor(type);}
+  richSelections.clear();
   $("qg").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
   $("entity").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
   $("keyRiskReason").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
@@ -673,6 +682,7 @@ function load(r) {
   refreshValidation(); renderGantt(); showTab(type==="application"?"application":"report");
 }
 function blank() {
+  richSelections.clear();
   $("qg").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
   $("entity").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
   $("keyRiskReason").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
@@ -834,6 +844,29 @@ function renderDashboard() {
 }
 const presentationSource="<!doctype html>"+document.documentElement.outerHTML;
 initialize(); blank();
+const richColors=[["Default","#172b3a"],["Red","#c62828"],["Amber","#9a6700"],["Green","#087443"],["Blue","#155bb5"],["Purple","#7135a5"]];
+function rememberRichSelection(editor) {
+  const selection=window.getSelection();
+  if(selection.rangeCount&&editor.contains(selection.anchorNode)&&editor.contains(selection.focusNode)) richSelections.set(editor.id,selection.getRangeAt(0).cloneRange());
+}
+document.addEventListener("selectionchange",()=>document.querySelectorAll("#report .rich-text").forEach(rememberRichSelection));
+$("report").querySelectorAll(".rich-text").forEach(editor=>{
+  const toolbar=editor.parentElement.querySelector(".rich-toolbar");
+  richColors.forEach(([name,color])=>{
+    const button=document.createElement("button"); button.type="button"; button.className="rich-color";
+    button.textContent="A"; button.style.color=color;
+    button.setAttribute("aria-label",`${name} text color for ${editor.getAttribute("aria-label")}`); button.title=name;
+    button.addEventListener("mousedown",event=>{rememberRichSelection(editor);event.preventDefault();});
+    button.addEventListener("click",()=>{
+      const range=richSelections.get(editor.id);
+      if(!range||range.collapsed||!editor.contains(range.commonAncestorContainer)) {alert("Select text in this field before choosing a color.");return;}
+      editor.focus(); const selection=window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      if(!document.execCommand("foreColor",false,color)) {alert("The browser could not apply the text color.");return;}
+      rememberRichSelection(editor); refreshValidation();
+    });
+    toolbar.appendChild(button);
+  });
+});
 $("report").querySelectorAll(".rich-text").forEach(editor=>editor.addEventListener("paste",event=>{
   event.preventDefault();
   const clipboard=event.clipboardData;
@@ -893,7 +926,7 @@ $("meetingFrame").onload=()=>{
   const frame=$("meetingFrame");
   if(!frame.srcdoc) return;
   const style=frame.contentDocument.createElement("style");
-  style.textContent="header.top,.tabs,#dashboard,#meeting,#report button,#report .traffic-rules{display:none!important}main{margin:0 auto}#report input:disabled,#report select:disabled{opacity:1;color:var(--ink);-webkit-text-fill-color:currentColor}#report .indicator[data-value='Green']{color:var(--green)}#report .indicator[data-value='Yellow']{color:var(--yellow)}#report .indicator[data-value='Red']{color:var(--red)}";
+  style.textContent="header.top,.tabs,#dashboard,#meeting,#report button,#report .rich-toolbar,#report .traffic-rules{display:none!important}main{margin:0 auto}#report input:disabled,#report select:disabled{opacity:1;color:var(--ink);-webkit-text-fill-color:currentColor}#report .indicator[data-value='Green']{color:var(--green)}#report .indicator[data-value='Yellow']{color:var(--yellow)}#report .indicator[data-value='Red']{color:var(--red)}";
   frame.contentDocument.head.append(style); meetingFrameReady=true; showMeetingProject();
 };
 $("meetingPrev").onclick=()=>{meetingIndex--; showMeetingProject();};
