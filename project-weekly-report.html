@@ -182,7 +182,8 @@ header.top{padding:10px max(20px,calc((100vw - 1868px)/2))}
 .rich-toolbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:0 0 5px}
 .rich-toolbar .hint{margin:0 4px 0 0}
 .rich-color{width:28px;height:26px;padding:0;border:1px solid #c9d9df;border-radius:4px;background:white;font-weight:800;line-height:1}
-.rich-color:focus-visible{outline:2px solid #007f73;outline-offset:2px}
+.rich-format{height:26px;padding:0 7px;border:1px solid #c9d9df;border-radius:4px;background:white;font-weight:700;line-height:1}
+.rich-color:focus-visible,.rich-format:focus-visible{outline:2px solid #007f73;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -215,8 +216,8 @@ header.top{padding:10px max(20px,calc((100vw - 1868px)/2))}
   </div>
   <div class="priority-layout full">
     <section class="card status-panel"><div class="card-head"><h2>01 / STATUS, RISKS, NEXT STEPS & MITIGATIONS</h2><span class="hint">Primary update area · Organize progress, risks, and actions as needed</span></div><div class="card-body status-grid">
-      <div class="field"><label for="statusAndRisks">Status & Key Risks *</label><div class="rich-toolbar" role="group" aria-label="Status and key risks text color"><span class="hint">Select text, then choose a color:</span></div><div id="statusAndRisks" class="rich-text" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Status and key risks" data-placeholder="Summarize current work and progress, key risks or issues, and their impact"></div></div>
-      <div class="field"><label for="nextStepsAndMitigations">Next Steps & Mitigations *</label><div class="rich-toolbar" role="group" aria-label="Next steps and mitigations text color"><span class="hint">Select text, then choose a color:</span></div><div id="nextStepsAndMitigations" class="rich-text" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Next steps and mitigations" data-placeholder="Describe upcoming work and risk responses, including owners and target dates"></div></div>
+      <div class="field"><label for="statusAndRisks">Status & Key Risks *</label><div class="rich-toolbar" role="group" aria-label="Status and key risks formatting"><span class="hint">Format:</span></div><div id="statusAndRisks" class="rich-text" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Status and key risks" data-placeholder="Summarize current work and progress, key risks or issues, and their impact"></div></div>
+      <div class="field"><label for="nextStepsAndMitigations">Next Steps & Mitigations *</label><div class="rich-toolbar" role="group" aria-label="Next steps and mitigations formatting"><span class="hint">Format:</span></div><div id="nextStepsAndMitigations" class="rich-text" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Next steps and mitigations" data-placeholder="Describe upcoming work and risk responses, including owners and target dates"></div></div>
     </div></section>
     <div class="indicator-stack">
     <section class="card traffic-section"><div class="card-head"><h2>02 / TRAFFIC LIGHT INDICATORS</h2></div><div class="card-body traffic-section-body">
@@ -328,6 +329,21 @@ function option(select, value, label) { const el = document.createElement("optio
 function isApplication(r) {return r.schema==="pmo-application-weekly-report";}
 function groupsFor(type) {return type==="application"?applicationGroups:groups;}
 function displayDate(date) {return date.replaceAll("-","/");}
+function flattenNestedLists(root) {
+  let list; const continuations=[];
+  while((list=root.querySelector("li ul, li ol"))) {
+    const item=list.closest("li");
+    if(!item.parentElement?.matches("ul, ol")) break;
+    const tail=document.createRange(); tail.setStartAfter(list); tail.setEnd(item,item.childNodes.length);
+    const remainder=tail.extractContents(), entries=[...list.childNodes];
+    list.remove();
+    if(remainder.textContent.trim()||remainder.querySelector("br, ul, ol")) {
+      const continuation=document.createElement("li"); continuation.append(remainder); continuations.push(continuation); entries.push(continuation);
+    }
+    item.after(...entries);
+  }
+  continuations.forEach(item=>{if(!item.textContent.trim()&&!item.querySelector("br")) item.remove();});
+}
 function sanitizeRichHtml(html) {
   const parsed=new DOMParser().parseFromString(`<body>${html}</body>`,"text/html");
   const allowed=new Set(["B","STRONG","I","EM","U","BR","DIV","P","UL","OL","LI","SPAN","FONT"]);
@@ -344,7 +360,7 @@ function sanitizeRichHtml(html) {
     if(color) element.style.color=color;
     children.forEach(child=>element.append(child));return element;
   };
-  const output=document.createElement("div");[...parsed.body.childNodes].map(clean).forEach(node=>output.append(node));
+  const output=document.createElement("div");[...parsed.body.childNodes].map(clean).forEach(node=>output.append(node)); flattenNestedLists(output);
   return output.innerHTML;
 }
 function richTextPlainText(html) {
@@ -852,20 +868,34 @@ function rememberRichSelection(editor) {
 document.addEventListener("selectionchange",()=>document.querySelectorAll("#report .rich-text").forEach(rememberRichSelection));
 $("report").querySelectorAll(".rich-text").forEach(editor=>{
   const toolbar=editor.parentElement.querySelector(".rich-toolbar");
+  function format(command,value,requiresSelection=false) {
+    let range=richSelections.get(editor.id);
+    if(range&&!editor.contains(range.commonAncestorContainer)) range=null;
+    if(requiresSelection&&(!range||range.collapsed)) {alert("Select text in this field before choosing a color.");return;}
+    editor.focus();
+    const selection=window.getSelection();
+    if(!range) {range=document.createRange();range.selectNodeContents(editor);range.collapse(false);}
+    selection.removeAllRanges(); selection.addRange(range);
+    if(!document.execCommand(command,false,value)) {alert("The browser could not apply the formatting.");return;}
+    if(command==="insertUnorderedList") flattenNestedLists(editor);
+    rememberRichSelection(editor); refreshValidation();
+  }
+  for(const [text,name,command] of [["B","Bold","bold"],["• List","Bullet list","insertUnorderedList"]]) {
+    const button=document.createElement("button"); button.type="button"; button.className="rich-format"; button.textContent=text;
+    button.setAttribute("aria-label",`${name} for ${editor.getAttribute("aria-label")}`); button.title=name;
+    button.addEventListener("mousedown",event=>{rememberRichSelection(editor);event.preventDefault();});
+    button.addEventListener("click",()=>format(command,null));
+    toolbar.appendChild(button);
+  }
   richColors.forEach(([name,color])=>{
     const button=document.createElement("button"); button.type="button"; button.className="rich-color";
     button.textContent="A"; button.style.color=color;
     button.setAttribute("aria-label",`${name} text color for ${editor.getAttribute("aria-label")}`); button.title=name;
     button.addEventListener("mousedown",event=>{rememberRichSelection(editor);event.preventDefault();});
-    button.addEventListener("click",()=>{
-      const range=richSelections.get(editor.id);
-      if(!range||range.collapsed||!editor.contains(range.commonAncestorContainer)) {alert("Select text in this field before choosing a color.");return;}
-      editor.focus(); const selection=window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
-      if(!document.execCommand("foreColor",false,color)) {alert("The browser could not apply the text color.");return;}
-      rememberRichSelection(editor); refreshValidation();
-    });
+    button.addEventListener("click",()=>format("foreColor",color,true));
     toolbar.appendChild(button);
   });
+  editor.addEventListener("beforeinput",event=>{if(event.inputType==="formatIndent") event.preventDefault();});
 });
 $("report").querySelectorAll(".rich-text").forEach(editor=>editor.addEventListener("paste",event=>{
   event.preventDefault();
@@ -873,6 +903,7 @@ $("report").querySelectorAll(".rich-text").forEach(editor=>editor.addEventListen
   const safeHtml=clipboard?.getData("text/html");
   const safeContent=safeHtml?sanitizeRichHtml(safeHtml):escapeHtml(clipboard?.getData("text/plain")||"");
   document.execCommand("insertHTML",false,safeContent);
+  flattenNestedLists(editor);
 }));
 $("report").addEventListener("input",()=>{refreshValidation();renderGantt();}); $("report").addEventListener("change",()=>{refreshValidation();renderGantt();});
 $("addStakeholder").onclick=()=>{addStakeRow();refreshValidation();};
