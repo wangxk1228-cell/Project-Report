@@ -193,8 +193,9 @@ header.top{padding:10px max(20px,calc((100vw - 1868px)/2))}
 <main>
 <nav class="tabs no-print" aria-label="Page navigation">
   <button class="active" id="tabReport" type="button">01 Project Report</button>
-  <button id="tabDashboard" type="button">02 Portfolio Dashboard</button>
-  <button id="tabMeeting" type="button">03 Weekly Meeting</button>
+  <button id="tabApplication" type="button">02 Application Report</button>
+  <button id="tabDashboard" type="button">03 Portfolio Dashboard</button>
+  <button id="tabMeeting" type="button">04 Weekly Meeting</button>
 </nav>
 <section class="sheet" id="report">
   <div class="sheet-head"><div><div class="eyebrow">Project governance / weekly update</div><h1>Project Weekly Report</h1><p>One project per report · Select indicators and record key updates for portfolio review</p></div><div class="tag">PROJECT · WEEKLY</div></div>
@@ -267,18 +268,18 @@ header.top{padding:10px max(20px,calc((100vw - 1868px)/2))}
   </div>
 </section>
 <section class="dashboard hidden" id="dashboard">
-  <div class="dash-head"><div><div class="eyebrow">Portfolio / quality review</div><h1>Weekly Report Dashboard</h1><p class="notice">Import project JSON reports to compare status, review validation findings, and filter by report date. Data is processed in this browser session.</p></div><div class="toolbar"><button class="btn primary" id="importDashboard" type="button">Import Project JSON</button><button class="btn danger" id="clearDashboard" type="button">Clear Dashboard</button></div></div>
+  <div class="dash-head"><div><div class="eyebrow">Portfolio / quality review</div><h1>Weekly Report Dashboard</h1><p class="notice">Import project and application JSON reports to compare status, review validation findings, and filter by report date. Data is processed in this browser session.</p></div><div class="toolbar"><button class="btn primary" id="importDashboard" type="button">Import Report JSON</button><button class="btn danger" id="clearDashboard" type="button">Clear Dashboard</button></div></div>
   <div class="field" style="max-width:240px"><label for="weekFilter">Filter by Report Date</label><select id="weekFilter"><option value="">All report dates</option></select></div>
   <div class="dash-stats" id="stats"></div>
-  <div class="table-wrap"><table class="dash-table"><thead><tr><th>Project / Report Date</th><th>Owners / Phase</th><th>Overall<br>Last Week → This Week</th><th>QMS<br>This Week</th><th>Validation</th><th>Details</th><th>Action</th></tr></thead><tbody id="dashboardRows"></tbody></table></div>
+  <div class="table-wrap"><table class="dash-table"><thead><tr><th>Report / Report Date</th><th>Owners / Phase</th><th>Overall<br>Last Week → This Week</th><th>QMS / PD<br>This Week</th><th>Validation</th><th>Details</th><th>Action</th></tr></thead><tbody id="dashboardRows"></tbody></table></div>
   <p class="notice">Automated checks cover report structure and defined status rules only. Content accuracy, phase meaning, and mitigation quality still require human review. Reports exactly seven days apart are compared for continuity between the prior New and current Old indicators.</p>
 </section>
 <section class="dashboard hidden" id="meeting">
-  <div class="meeting-head"><div><div class="eyebrow">Portfolio / weekly meeting</div><h1>Weekly Meeting</h1><p class="notice">Import project JSON reports, select a Monday–Sunday week and arrange the speaking order. Only projects with a report in that week are included; if a project has multiple reports, its latest Report Date is shown. Export the meeting file to save the reports and order for later.</p></div>
-    <div class="toolbar"><button class="btn primary" id="importMeetingReports" type="button">Import Project JSON</button><button class="btn" id="useDashboardReports" type="button">Use Dashboard Reports</button><button class="btn" id="openMeeting" type="button">Open Meeting JSON</button><button class="btn" id="saveMeeting" type="button">Export Meeting JSON</button></div>
+  <div class="meeting-head"><div><div class="eyebrow">Portfolio / weekly meeting</div><h1>Weekly Meeting</h1><p class="notice">Import project and application JSON reports, select a Monday–Sunday week and arrange the speaking order. Only reports from that week are included; if an item has multiple reports, its latest Report Date is shown. Export the meeting file to save the reports and order for later.</p></div>
+    <div class="toolbar"><button class="btn primary" id="importMeetingReports" type="button">Import Report JSON</button><button class="btn" id="useDashboardReports" type="button">Use Dashboard Reports</button><button class="btn" id="openMeeting" type="button">Open Meeting JSON</button><button class="btn" id="saveMeeting" type="button">Export Meeting JSON</button></div>
   </div>
-  <div class="meeting-tools"><div class="field"><label for="meetingDate">Report Week (Monday–Sunday)</label><select id="meetingDate"><option value="">Select a report week</option></select></div><button class="btn primary" id="startMeeting" type="button">Present Projects</button></div>
-  <p class="hint">New projects are added at the end. Use the arrows to change the order; previously saved projects retain their relative order when new reports are imported.</p>
+  <div class="meeting-tools"><div class="field"><label for="meetingDate">Report Week (Monday–Sunday)</label><select id="meetingDate"><option value="">Select a report week</option></select></div><button class="btn primary" id="startMeeting" type="button">Present Reports</button></div>
+  <p class="hint">New projects and applications are added at the end. Use the arrows to change the order; previously saved items retain their relative order when new reports are imported.</p>
   <ol class="meeting-list" id="meetingList" aria-label="Speaking order"></ol>
   <p class="notice" id="meetingEmpty">Import project reports to prepare the meeting.</p>
   <div class="meeting-view hidden" id="meetingView">
@@ -298,6 +299,8 @@ const dimensions = ["Scope","Time","Financial","Quality","Overall"];
 const levels = Object.assign(Object.create(null), {Green:1, Yellow:2, Red:3});
 const labels = {Green:"GREEN", Yellow:"AMBER", Red:"RED"};
 const groups = ["Business Department","IT Role","Support Application"];
+const applicationGroups = ["Business Department","IT Role","Related Project"];
+const pdYears = Array.from({length:11},(_,i)=>String(2026+i));
 const priorGroups = ["Business Department","IT Role","Supporting Application"];
 const legacyGroups = {BU:"Business Department",IT:"IT Role","Supporting Application":"Support Application","Supporting Applications":"Support Application"};
 const textFields = ["projectId","name","week","entity","bizPM","department","itPM","phase","keyRiskReason","statusAndRisks","nextStepsAndMitigations","qg","qmsNew"];
@@ -311,10 +314,15 @@ const qualityGates = ["QG1.0","QG1.2","QG2.0","QG3.0"];
 const maxGanttRows = 10;
 const maxStakeholderRows = 10;
 let reports = [];
+let editorType="project";
+const editorDrafts={project:null,application:null};
 let meetingReports = [], meetingOrder = [], meetingIndex = 0, meetingFrameReady = false;
 let stakeholderRowSequence = 0;
 
 function option(select, value, label) { const el = document.createElement("option"); el.value=value; el.textContent=label; select.appendChild(el); }
+function isApplication(r) {return r.schema==="pmo-application-weekly-report";}
+function groupsFor(type) {return type==="application"?applicationGroups:groups;}
+function displayDate(date) {return date.replaceAll("-","/");}
 function sanitizeRichHtml(html) {
   const parsed=new DOMParser().parseFromString(`<body>${html}</body>`,"text/html");
   const allowed=new Set(["B","STRONG","I","EM","U","BR","DIV","P","UL","OL","LI"]);
@@ -369,7 +377,7 @@ function addStakeRow(group="",data={}) {
   const index=stakeholderRowSequence++;
   const row=document.createElement("tr"); row.dataset.index=index;
   const groupCell=document.createElement("td"), groupSelect=document.createElement("select"); groupSelect.className="group-select"; groupSelect.setAttribute("aria-label","Stakeholder group");
-  option(groupSelect,"","Select group"); groups.forEach(name=>option(groupSelect,name,name)); groupSelect.value=group; row.dataset.group=groupSelect.value;
+  option(groupSelect,"","Select group"); groupsFor(editorType).forEach(name=>option(groupSelect,name,name)); groupSelect.value=group; row.dataset.group=groupSelect.value;
   groupSelect.addEventListener("change",()=>{row.dataset.group=groupSelect.value;refreshValidation();});
   groupCell.appendChild(groupSelect);
   const nameCell=document.createElement("td"), name=input("Name",data.name||""); name.className="stake-name"; name.setAttribute("aria-label","Stakeholder name"); nameCell.appendChild(name);
@@ -408,7 +416,7 @@ function collectGantt() {
 }
 function renderGantt() {
   const rows=collectGantt(), complete=rows.filter(r=>r.name&&isDate(r.start)&&isDate(r.end)&&r.end>=r.start);
-  const keyDates=Object.values(collectKeyMilestones()).filter(isDate).map(date=>Date.parse(date+"T00:00:00Z"));
+  const keyDates=(editorType==="project"?Object.values(collectKeyMilestones()):[]).filter(isDate).map(date=>Date.parse(date+"T00:00:00Z"));
   const axis=$("ganttAxis"); axis.replaceChildren();
   $("ganttEmpty").classList.toggle("hidden",complete.length>0||keyDates.length>0);
   $("milestones").querySelectorAll(".gantt-row").forEach(row=>{
@@ -449,7 +457,7 @@ function renderGantt() {
     {label:"Project Final Go-live",key:"finalGoLive"},
     {label:"Project Closure",key:"projectClosure"}
   ];
-  namedDates.forEach(({label,key})=>{
+  (editorType==="project"?namedDates:[]).forEach(({label,key})=>{
     const date=collectKeyMilestones()[key]; if(!isDate(date)) return;
     const timestamp=Date.parse(date+"T00:00:00Z");
     const marker=document.createElement("div"); marker.className="key-milestone-marker";
@@ -462,7 +470,8 @@ function collectKeyMilestones() {
   return {projectStart:$("projectStart").value,finalGoLive:$("finalGoLive").value,projectClosure:$("projectClosure").value};
 }
 function collect() {
-  const report={schema:"pmo-project-weekly-report",version:8, indicators:{}, stakeholders:[], milestones:[],keyMilestones:collectKeyMilestones()};
+  const report={schema:editorType==="application"?"pmo-application-weekly-report":"pmo-project-weekly-report",version:editorType==="application"?1:8, indicators:{}, stakeholders:[], milestones:[]};
+  if(editorType==="project") report.keyMilestones=collectKeyMilestones();
   textFields.forEach(id=>report[id]=id==="statusAndRisks"||id==="nextStepsAndMitigations"?sanitizeRichHtml($(id).innerHTML):$(id).value.trim());
   dimensions.forEach(d=>report.indicators[d]={old:$(d+"Old").value,new:$(d+"New").value});
   document.querySelectorAll("#stakeRows tr").forEach(row=>{
@@ -477,36 +486,37 @@ function isDate(s) { if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s)) ret
 function validate(r) {
   const issues=[];
   const add=message=>issues.push(message);
-  const required={projectId:"Demand Number",name:"Project Name",week:"Report Date",entity:"Entity",bizPM:"Biz PM",department:"Department",itPM:"IT PM",phase:"Main Project Phase",qg:"Quality Gate"};
+  const app=isApplication(r), indicator=app?"PD":"QMS";
+  const required={projectId:app?"LeanIX App ID":"Demand Number",name:app?"Application Name":"Project Name",week:"Report Date",entity:"Entity",bizPM:app?"Biz PM/PO":"Biz PM",department:"Department",itPM:app?"TAM":"IT PM",phase:app?"Application Phase":"Main Project Phase",qg:app?"PD year":"Quality Gate"};
   Object.entries(required).forEach(([key,label])=>{if(!r[key]) add(`${label} is required.`);});
   if(!richTextPlainText(r.statusAndRisks)) add("Status & Key Risks is required.");
   if(!richTextPlainText(r.nextStepsAndMitigations)) add("Next Steps & Mitigations is required.");
-  if(r.qg&&!qualityGates.includes(r.qg)) add("Quality Gate is not supported. Select QG1.0, QG1.2, QG2.0, or QG3.0.");
+  if(r.qg&&!(app?pdYears:qualityGates).includes(r.qg)) add(app?"PD year must be between 2026 and 2036.":"Quality Gate is not supported. Select QG1.0, QG1.2, QG2.0, or QG3.0.");
   if(r.week&&!isDate(r.week)) add("Report Date must be a valid date.");
   if(r.entity&&!["FC","NMS","FC&NMS"].includes(r.entity)) add("Entity must be FC, NMS, or FC&NMS.");
   for(const p of ["old","new"]) {
     const period=p==="old"?"Old":"New", q=p==="new"?r.qmsNew:"";
-    if(p==="new"&&!levels[q]) add("Select a QMS traffic light for this week.");
+    if(p==="new"&&!levels[q]) add(`Select a ${indicator} traffic light for this week.`);
     dimensions.forEach(d=>{if(!levels[r.indicators[d][p]]) add(`Select an ${period} status for ${d}.`);});
     const overall=r.indicators.Overall[p];
     const l2=dimensions.slice(0,4).map(d=>r.indicators[d][p]);
     if(levels[overall]&&l2.every(s=>levels[s])&&levels[overall]!==Math.max(...l2.map(s=>levels[s]))) add(`${period} Overall must match the most severe L2 indicator.`);
-    if(p==="new"&&levels[q]>=2&&levels[r.indicators.Quality[p]]<levels[q]) add(`When QMS is ${labels[q]}, Quality must be ${labels[q]} or more severe this week.`);
+    if(p==="new"&&levels[q]>=2&&levels[r.indicators.Quality[p]]<levels[q]) add(`When ${indicator} is ${labels[q]}, Quality must be ${labels[q]} or more severe this week.`);
   }
   if((r.indicators.Overall.new==="Yellow"||r.indicators.Overall.new==="Red")&&!r.keyRiskReason) add("Select a Key Risk Reason when Overall is AMBER or RED.");
   if(r.keyRiskReason&&!keyRiskReasons.includes(r.keyRiskReason)) add(legacyKeyRiskReasons.includes(r.keyRiskReason)?"Key Risk Reason uses a legacy value; select a current reason.":"Key Risk Reason is not supported.");
   r.stakeholders.forEach((s,i)=>{
-    if(!groups.includes(s.group)||!s.name.trim()||!levels[s.status]) add(`Stakeholder row ${i+1} requires a supported group, name, and traffic light.`);
+    if(!groupsFor(app?"application":"project").includes(s.group)||!s.name.trim()||!levels[s.status]) add(`Stakeholder row ${i+1} requires a supported group, name, and traffic light.`);
   });
   if(r.stakeholders.length>maxStakeholderRows) add("The stakeholder section supports a maximum of 10 rows.");
-  const namedStakeholders=r.stakeholders.filter(s=>groups.includes(s.group)&&s.name.trim()&&levels[s.status]);
+  const namedStakeholders=r.stakeholders.filter(s=>groupsFor(app?"application":"project").includes(s.group)&&s.name.trim()&&levels[s.status]);
   const highestStakeholder=Math.max(0,...namedStakeholders.map(s=>levels[s.status]));
-  if(levels[r.qmsNew]>=2&&!namedStakeholders.some(s=>levels[s.status]>=levels[r.qmsNew])) add(`When QMS is ${labels[r.qmsNew]}, at least one Stakeholder indicator must be ${labels[r.qmsNew]} or more severe.`);
+  if(levels[r.qmsNew]>=2&&!namedStakeholders.some(s=>levels[s.status]>=levels[r.qmsNew])) add(`When ${indicator} is ${labels[r.qmsNew]}, at least one Stakeholder indicator must be ${labels[r.qmsNew]} or more severe.`);
   const thisWeekL2=dimensions.slice(0,4).map(d=>levels[r.indicators[d].new]);
   const l2Complete=thisWeekL2.every(Number.isFinite);
   const highestL2=Math.max(0,...thisWeekL2.filter(Number.isFinite));
   const allGreen=levels[r.indicators.Overall.new]===1&&l2Complete&&highestL2===1&&levels[r.qmsNew]===1;
-  if(!r.stakeholders.length&&!allGreen) add("Add at least one named Stakeholder with a traffic light unless Overall, all L2 indicators, and QMS are GREEN this week.");
+  if(!r.stakeholders.length&&!allGreen) add(`Add at least one named Stakeholder with a traffic light unless Overall, all L2 indicators, and ${indicator} are GREEN this week.`);
   const stakeholdersComplete=r.stakeholders.length>0&&namedStakeholders.length===r.stakeholders.length;
   if(l2Complete&&stakeholdersComplete&&highestL2!==highestStakeholder) add(`The most severe L2 indicator must match the most severe Stakeholder indicator this week (${labels[Object.keys(levels).find(status=>levels[status]===highestStakeholder)]}).`);
   const filledMilestones=r.milestones.filter(m=>Object.values(m).some(Boolean));
@@ -519,7 +529,7 @@ function validate(r) {
     if(m.progress!==""&&(!Number.isFinite(Number(m.progress))||Number(m.progress)<0||Number(m.progress)>100)) add(`Timeline task ${i+1} progress must be between 0 and 100.`);
   });
   const milestoneLabels={projectStart:"Project Start",finalGoLive:"Project Final Go-live",projectClosure:"Project Closure"};
-  Object.entries(milestoneLabels).forEach(([key,label])=>{
+  (app?[]:Object.entries(milestoneLabels)).forEach(([key,label])=>{
     const date=r.keyMilestones[key];
     if(!date) add(`${label} milestone date is required.`);
     else if(!isDate(date)) add(`${label} milestone date is invalid.`);
@@ -536,6 +546,10 @@ function refreshValidation() {
   }
 }
 function validShape(r) {
+  if(r?.schema==="pmo-application-weekly-report") {
+    if(r.version!==1||!Array.isArray(r.stakeholders)||!r.stakeholders.every(s=>s&&applicationGroups.includes(s.group))||!(r.qg===""||pdYears.includes(r.qg))) return false;
+    return validShape({...r,schema:"pmo-project-weekly-report",version:8,keyMilestones:{projectStart:"",finalGoLive:"",projectClosure:""},stakeholders:r.stakeholders.map(s=>({...s,group:s.group==="Related Project"?"Support Application":s.group}))});
+  }
   const plain=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
   const str=x=>typeof x==="string";
   const fields=(x,keys)=>plain(x)&&keys.every(k=>str(x[k]));
@@ -558,6 +572,7 @@ function validShape(r) {
     (r.version<3?legacyMilestones(r)&&oldRiskLog(r):ganttMilestones(r));
 }
 function normalizeReport(r) {
+  if(isApplication(r)) return r;
   if(r.version===8) return r;
   if(r.version===7) return {...r,version:8,stakeholders:r.stakeholders.map(s=>({...s,group:legacyGroups[s.group]||s.group}))};
   if(r.version===6) return {...r,version:8,stakeholders:r.stakeholders.map(s=>({...s,group:legacyGroups[s.group]||s.group}))};
@@ -582,12 +597,48 @@ function normalizeReport(r) {
 }
 function setStakeholders(stakeholders) {
   $("stakeRows").replaceChildren();
-  (stakeholders.length?stakeholders:groups.map(group=>({group,name:"",status:""}))).forEach(s=>addStakeRow(s.group,s));
+  (stakeholders.length?stakeholders:groupsFor(editorType).map(group=>({group,name:"",status:""}))).forEach(s=>addStakeRow(s.group,s));
   updateStakeholderControls();
 }
+const projectRules=document.querySelector(".traffic-rules").innerHTML;
+function configureEditor(type) {
+  editorType=type;
+  const app=type==="application";
+  document.querySelector(".sheet-head h1").textContent=app?"Application Weekly Report":"Project Weekly Report";
+  document.querySelector(".sheet-head .eyebrow").textContent=app?"Application governance / weekly update":"Project governance / weekly update";
+  document.querySelector(".sheet-head p").textContent=`One ${type} per report · Select indicators and record key updates for portfolio review`;
+  document.querySelector(".sheet-head .tag").textContent=app?"APPLICATION · WEEKLY":"PROJECT · WEEKLY";
+  for(const [id,label,placeholder] of [
+    ["projectId",app?"LeanIX App ID *":"Demand Number *",app?"LeanIX App ID":"DEM-0000"],
+    ["name",app?"Application Name *":"Project Name *",app?"Application name":"Project name"],
+    ["bizPM",app?"Biz PM/PO *":"Biz PM *","Name"],
+    ["itPM",app?"TAM *":"IT PM *","Name"],
+    ["phase",app?"Application Phase *":"Main Project Phase *","e.g. Implementation & SIT"]
+  ]) {document.querySelector(`label[for="${id}"]`).textContent=label; $(id).placeholder=placeholder;}
+  $("newReport").textContent=app?"New Application":"New Project";
+  $("loadReport").textContent=app?"Open Application JSON":"Open Project JSON";
+  $("export").textContent=app?"Export Application JSON":"Export Project JSON";
+  $("qms-heading").textContent=app?"PD INDICATOR":"QMS INDICATOR";
+  $("qmsRows").querySelector(".group-label").textContent=app?"PD":"QMS";
+  $("qmsNew").setAttribute("aria-label",app?"PD this week":"QMS this week");
+  $("qg").replaceChildren(); option($("qg"),"",app?"Select year":"Select QG");
+  (app?pdYears:qualityGates).forEach(g=>option($("qg"),g,g));
+  $("qg").setAttribute("aria-label",app?"PD year":"Quality gate");
+  $("keyMilestoneRow").classList.toggle("hidden",app);
+  document.querySelector(".timeline-panel h2").textContent=app?"03 / APPLICATION TIMELINE":"03 / PROJECT TIMELINE · GANTT";
+  $("ganttEmpty").textContent=app?"Add a task to display the application timeline.":"Add a task or milestone date to display the project timeline.";
+  document.querySelector(".traffic-rules").innerHTML=app?projectRules.replaceAll("QMS","PD"):projectRules;
+}
+function switchEditor(type) {
+  if(editorType===type) return;
+  editorDrafts[editorType]=collect();
+  configureEditor(type);
+  if(editorDrafts[type]) load(editorDrafts[type]); else blank();
+}
 function load(r) {
-  if(!validShape(r)) throw new Error("Unsupported project report JSON schema, version, or field structure.");
+  if(!validShape(r)) throw new Error("Unsupported report JSON schema, version, or field structure.");
   r=normalizeReport(r);
+  const type=isApplication(r)?"application":"project";
   const milestones=r.milestones.filter(m=>Object.values(m).some(Boolean));
   if(r.stakeholders.length>maxStakeholderRows) {
     alert("This report contains more than 10 stakeholder indicators and cannot be opened. Reduce the stakeholder count in the previous template and import it again. The original file has not been changed.");
@@ -597,13 +648,14 @@ function load(r) {
     alert("This report contains more than 10 timeline tasks and cannot be opened. Reduce the task count in the previous template and import it again. The original file has not been changed.");
     return;
   }
+  if(editorType!==type) {editorDrafts[editorType]=collect(); configureEditor(type);}
   $("qg").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
   $("entity").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
   $("keyRiskReason").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
   if(r.entity&&!["FC","NMS","FC&NMS"].includes(r.entity)) {
     const legacy=document.createElement("option"); legacy.value=r.entity; legacy.textContent=`Legacy value: ${r.entity} (select a supported entity)`; legacy.dataset.legacy="true"; $("entity").appendChild(legacy);
   }
-  if(r.qg&&!qualityGates.includes(r.qg)) {
+  if(type==="project"&&r.qg&&!qualityGates.includes(r.qg)) {
     const legacy=document.createElement("option"); legacy.value=r.qg; legacy.textContent=`Legacy value: ${r.qg} (review and select a supported gate)`; legacy.dataset.legacy="true"; $("qg").appendChild(legacy);
   }
   if(r.keyRiskReason&&legacyKeyRiskReasons.includes(r.keyRiskReason)) {
@@ -614,11 +666,11 @@ function load(r) {
     else $(id).value=r[id];
     if($(id).classList.contains("indicator")) $(id).dataset.value=$(id).value;
   });
-  Object.entries(r.keyMilestones).forEach(([key,value])=>$(key).value=value);
+  Object.entries(r.keyMilestones||{projectStart:"",finalGoLive:"",projectClosure:""}).forEach(([key,value])=>$(key).value=value);
   dimensions.forEach(d=>["old","new"].forEach(p=>{const el=$(d+(p==="old"?"Old":"New")); el.value=r.indicators[d][p]; el.dataset.value=el.value;}));
   setStakeholders(r.stakeholders);
   $("milestones").replaceChildren(); (milestones.length?milestones:[{}]).forEach(m=>addGanttRow(m));
-  refreshValidation(); renderGantt(); showTab("report");
+  refreshValidation(); renderGantt(); showTab(type==="application"?"application":"report");
 }
 function blank() {
   $("qg").querySelectorAll("[data-legacy]").forEach(el=>el.remove());
@@ -632,24 +684,27 @@ function blank() {
   ["projectStart","finalGoLive","projectClosure"].forEach(id=>$(id).value="");
   dimensions.forEach(d=>["Old","New"].forEach(p=>{$(d+p).value=""; $(d+p).dataset.value="";}));
   setStakeholders([]);
-  $("milestones").replaceChildren(); addGanttRow(); refreshValidation(); renderGantt(); showTab("report");
+  $("milestones").replaceChildren(); addGanttRow(); refreshValidation(); renderGantt(); showTab(editorType==="application"?"application":"report");
 }
 function showTab(tab) {
-  $("report").classList.toggle("hidden",tab!=="report"); $("dashboard").classList.toggle("hidden",tab!=="dashboard"); $("meeting").classList.toggle("hidden",tab!=="meeting");
+  if(tab==="report"||tab==="application") switchEditor(tab==="application"?"application":"project");
+  $("report").classList.toggle("hidden",tab!=="report"&&tab!=="application"); $("dashboard").classList.toggle("hidden",tab!=="dashboard"); $("meeting").classList.toggle("hidden",tab!=="meeting");
   $("tabReport").classList.toggle("active",tab==="report"); $("tabDashboard").classList.toggle("active",tab==="dashboard"); $("tabMeeting").classList.toggle("active",tab==="meeting");
+  $("tabApplication").classList.toggle("active",tab==="application");
+  document.querySelector("header .toolbar").classList.toggle("hidden",tab==="dashboard"||tab==="meeting");
   if(tab==="dashboard") renderDashboard();
   if(tab==="meeting") renderMeeting();
 }
 function exportReport() {
   const r=collect(), json=JSON.stringify(r,null,2), blob=new Blob([json],{type:"application/json"});
   const url=URL.createObjectURL(blob), a=document.createElement("a"); a.href=url;
-  a.download=`weekly-report-${(r.projectId||"draft").replace(/[^a-zA-Z0-9_-]/g,"_")}-${r.week||"undated"}.json`;
+  a.download=`${isApplication(r)?"application":"project"}-weekly-report-${(r.projectId||"draft").replace(/[^a-zA-Z0-9_-]/g,"_")}-${r.week||"undated"}.json`;
   a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function parseFiles(files) {
   const parsed=[], errors=[];
   for(const file of files) {
-    try {const data=JSON.parse(await file.text()); if(!validShape(data)) throw new Error("The file does not match a supported project report JSON schema."); parsed.push(normalizeReport(data));}
+    try {const data=JSON.parse(await file.text()); if(!validShape(data)) throw new Error("The file does not match a supported project or application report JSON schema."); parsed.push(normalizeReport(data));}
     catch(e) {errors.push(`${file.name}: ${e.message}`);}
   }
   if(errors.length) alert("The following files could not be imported:\n"+errors.join("\n"));
@@ -658,7 +713,7 @@ async function parseFiles(files) {
 function priorIssues(r) {
   if(!r.projectId||!isDate(r.week)) return [];
   const prevDate=new Date(Date.parse(r.week+"T00:00:00Z")-7*86400000).toISOString().slice(0,10);
-  const previous=reports.find(x=>x.projectId.trim().toLowerCase()===r.projectId.trim().toLowerCase()&&x.week===prevDate);
+  const previous=reports.find(x=>meetingKey(x)===meetingKey(r)&&x.week===prevDate);
   if(!previous) return [];
   const issues=[];
   dimensions.forEach(d=>{if(levels[r.indicators[d].old]&&levels[previous.indicators[d].new]&&r.indicators[d].old!==previous.indicators[d].new) issues.push(`${d} Old status does not match the New status in the ${prevDate} report.`);});
@@ -667,7 +722,7 @@ function priorIssues(r) {
 function badge(value) {const span=document.createElement("span"); span.className="badge "+(levels[value]?value:"missing"); span.textContent=labels[value]||"Not set"; return span;}
 function statusPair(a,b) {const el=document.createElement("div"); el.append(badge(a),document.createTextNode(" → "),badge(b)); return el;}
 function cell(row,content) {const td=document.createElement("td"); if(content instanceof Node) td.appendChild(content); else td.textContent=content; row.appendChild(td); return td;}
-function meetingKey(r) {return r.projectId.trim().toLowerCase();}
+function meetingKey(r) {return `${isApplication(r)?"application":"project"}:${r.projectId.trim().toLowerCase()}`;}
 function meetingWeek(date) {
   const day=new Date(date+"T00:00:00Z");
   day.setUTCDate(day.getUTCDate()-(day.getUTCDay()+6)%7);
@@ -691,12 +746,12 @@ function meetingProjects() {
 function renderMeeting() {
   const filter=$("meetingDate"), selected=filter.value;
   const dates=[...new Set(meetingReports.map(r=>meetingWeek(r.week)))].sort().reverse();
-  filter.replaceChildren(); option(filter,"","Select a report week"); dates.forEach(date=>option(filter,date,`${date} – ${meetingWeekEnd(date)}`)); filter.value=dates.includes(selected)?selected:"";
+  filter.replaceChildren(); option(filter,"","Select a report week"); dates.forEach(date=>option(filter,date,`${displayDate(date)} - ${displayDate(meetingWeekEnd(date))}`)); filter.value=dates.includes(selected)?selected:"";
   const projects=meetingProjects(), list=$("meetingList"); list.replaceChildren();
   projects.forEach((r,index)=>{
     const row=document.createElement("li"), position=document.createElement("span"), label=document.createElement("span");
     position.className="position"; position.textContent=`${index+1}.`;
-    label.className="project-label"; label.textContent=`${r.projectId} · ${r.name||"Missing project name"} · ${r.week}`;
+    label.className="project-label"; label.textContent=`${isApplication(r)?"Application":"Project"} · ${r.projectId} · ${r.name||"Missing name"} · ${displayDate(r.week)}`;
     row.append(position,label);
     for(const [delta,text] of [[-1,"↑"],[1,"↓"]]) {
       const button=document.createElement("button"); button.type="button"; button.className="btn tiny"; button.textContent=text;
@@ -712,7 +767,7 @@ function renderMeeting() {
     }
     list.append(row);
   });
-  $("meetingEmpty").textContent=dates.length?selected?"No reports for this week.":"Select a report week to prepare the meeting.":"Import project reports to prepare the meeting.";
+  $("meetingEmpty").textContent=dates.length?selected?"No reports for this week.":"Select a report week to prepare the meeting.":"Import project or application reports to prepare the meeting.";
   $("meetingEmpty").classList.toggle("hidden",projects.length>0);
   $("startMeeting").disabled=!projects.length;
   $("useDashboardReports").disabled=!reports.length;
@@ -724,7 +779,7 @@ function showMeetingProject() {
   if(!projects.length) return;
   meetingIndex=Math.max(0,Math.min(meetingIndex,projects.length-1));
   const r=projects[meetingIndex];
-  $("meetingPosition").textContent=`${meetingIndex+1} / ${projects.length} · ${r.projectId} · ${r.name||"Missing project name"} · ${r.week}`;
+  $("meetingPosition").textContent=`${meetingIndex+1} / ${projects.length} · ${isApplication(r)?"Application":"Project"} · ${r.projectId} · ${r.name||"Missing name"} · ${displayDate(r.week)}`;
   $("meetingPrev").disabled=meetingIndex===0; $("meetingNext").disabled=meetingIndex===projects.length-1;
   if(!meetingFrameReady) return;
   const frame=$("meetingFrame"), win=frame.contentWindow, doc=frame.contentDocument;
@@ -734,7 +789,7 @@ function showMeetingProject() {
   doc.documentElement.scrollTop=0; doc.body.scrollTop=0;
 }
 function downloadMeeting() {
-  const data={schema:"pmo-weekly-meeting",version:1,reportDate:$("meetingDate").value,order:meetingOrder,reports:meetingReports};
+  const data={schema:"pmo-weekly-meeting",version:2,reportDate:$("meetingDate").value,order:meetingOrder,reports:meetingReports};
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"})), a=document.createElement("a");
   a.href=url; a.download=`weekly-meeting-${data.reportDate||"undated"}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -743,9 +798,10 @@ async function openMeetingFile(file) {
   try {data=JSON.parse(await file.text());}
   catch(error) {alert(`Cannot read meeting file: ${error.message}`); return;}
   const validOrder=Array.isArray(data?.order)&&data.order.every(key=>typeof key==="string"&&key.trim()&&key===key.trim().toLowerCase())&&new Set(data.order).size===data.order.length;
-  if(data?.schema!=="pmo-weekly-meeting"||data.version!==1||!validOrder||!Array.isArray(data.reports)||!data.reports.every(meetingCompatible)||typeof data.reportDate!=="string"||(data.reportDate!==""&&!isDate(data.reportDate))) {
+  if(data?.schema!=="pmo-weekly-meeting"||![1,2].includes(data.version)||!validOrder||!Array.isArray(data.reports)||!data.reports.every(meetingCompatible)||typeof data.reportDate!=="string"||(data.reportDate!==""&&!isDate(data.reportDate))||(data.version===1&&data.reports.some(isApplication))) {
     alert("This file is not a supported meeting file, or contains an unsupported project report."); return;
   }
+  if(data.version===1) data.order=data.order.map(key=>`project:${key}`);
   const identities=data.reports.map(r=>`${meetingKey(r)}\n${r.week}`);
   if(new Set(identities).size!==identities.length||data.reports.some(r=>!data.order.includes(meetingKey(r)))||(data.reportDate&&!data.reports.some(r=>meetingWeek(r.week)===data.reportDate))) {
     alert("This meeting file contains duplicate reports or an inconsistent order or report date."); return;
@@ -757,19 +813,19 @@ async function openMeetingFile(file) {
 function renderDashboard() {
   const filter=$("weekFilter"), selected=filter.value;
   const weeks=[...new Set(reports.map(r=>r.week).filter(isDate))].sort().reverse();
-  filter.replaceChildren(); option(filter,"","All report dates"); weeks.forEach(w=>option(filter,w,w)); filter.value=weeks.includes(selected)?selected:"";
+  filter.replaceChildren(); option(filter,"","All report dates"); weeks.forEach(w=>option(filter,w,displayDate(w))); filter.value=weeks.includes(selected)?selected:"";
   const shown=reports.filter(r=>!filter.value||r.week===filter.value);
   const results=shown.map(r=>({r,issues:[...validate(r),...priorIssues(r)]}));
   const totals=[["Reports",shown.length],["Passed",results.filter(x=>!x.issues.length).length],["Needs attention",results.filter(x=>x.issues.length).length],["Overall RED",shown.filter(r=>r.indicators.Overall.new==="Red").length]];
   $("stats").replaceChildren(); totals.forEach(([label,n])=>{const div=document.createElement("div"); div.className="stat"; const b=document.createElement("b"); b.textContent=n; div.append(b,document.createTextNode(label)); $("stats").appendChild(div);});
   const body=$("dashboardRows"); body.replaceChildren();
-  if(!results.length) {const row=document.createElement("tr"), td=cell(row,"No reports yet. Import one or more project JSON files."); td.colSpan=7; td.className="empty"; body.appendChild(row); return;}
+  if(!results.length) {const row=document.createElement("tr"), td=cell(row,"No reports yet. Import one or more project or application JSON files."); td.colSpan=7; td.className="empty"; body.appendChild(row); return;}
   results.sort((a,b)=>a.r.week===b.r.week?a.r.projectId.localeCompare(b.r.projectId):b.r.week.localeCompare(a.r.week)).forEach(({r,issues})=>{
     const row=document.createElement("tr"), project=document.createElement("div");
-    const name=document.createElement("strong"); name.textContent=(r.projectId||"Missing Demand Number")+" · "+(r.name||"Missing project name"); project.append(name,document.createElement("br"),document.createTextNode(r.week||"Missing report date"));
+    const name=document.createElement("strong"); name.textContent=(isApplication(r)?"Application":"Project")+" · "+(r.projectId||"Missing ID")+" · "+(r.name||"Missing name"); project.append(name,document.createElement("br"),document.createTextNode(r.week?displayDate(r.week):"Missing report date"));
     if(r.keyRiskReason) {const reason=document.createElement("div"); reason.className="hint"; reason.textContent="Key Risk: "+r.keyRiskReason; project.appendChild(reason);} cell(row,project);
-    cell(row,`${r.bizPM||"Missing Biz PM"} · ${r.department||"Missing Department"} / ${r.itPM||"Missing IT PM"} · ${r.phase||"Missing phase"}`);
-    cell(row,statusPair(r.indicators.Overall.old,r.indicators.Overall.new));     cell(row,badge(r.qmsNew));
+    cell(row,`${r.bizPM||"Missing Biz PM"} · ${r.department||"Missing Department"} / ${r.itPM||(isApplication(r)?"Missing TAM":"Missing IT PM")} · ${r.phase||"Missing phase"}`);
+    cell(row,statusPair(r.indicators.Overall.old,r.indicators.Overall.new)); const special=document.createElement("div"); special.append(document.createTextNode(isApplication(r)?"PD ":"QMS "),badge(r.qmsNew)); cell(row,special);
     cell(row,issues.length?`${issues.length} item(s) need attention`:"Passed defined checks");
     const detail=document.createElement("details"); detail.className="details"; const summary=document.createElement("summary"); summary.textContent=issues.length?"View findings":"View notes"; detail.appendChild(summary);
     if(issues.length) {const ul=document.createElement("ul"); issues.forEach(issue=>{const li=document.createElement("li"); li.textContent=issue; ul.appendChild(li);}); detail.appendChild(ul);} else {const p=document.createElement("p"); p.textContent="No covered rule violations found. Content still requires human review."; detail.appendChild(p);} cell(row,detail);
@@ -790,14 +846,14 @@ $("addStakeholder").onclick=()=>{addStakeRow();refreshValidation();};
 $("addMilestone").onclick=()=>{addGanttRow();refreshValidation();renderGantt();};
 $("newReport").onclick=()=>{if(confirm("Starting a new report will clear the current editor. Export any content you want to keep first. Continue?")) blank();};
 $("export").onclick=exportReport;
-$("tabReport").onclick=()=>showTab("report"); $("tabDashboard").onclick=()=>showTab("dashboard");
+$("tabReport").onclick=()=>showTab("report"); $("tabApplication").onclick=()=>showTab("application"); $("tabDashboard").onclick=()=>showTab("dashboard");
 $("tabMeeting").onclick=()=>showTab("meeting");
 $("loadReport").onclick=()=>$("fileProject").click(); $("importDashboard").onclick=()=>$("fileDashboard").click();
 $("fileProject").onchange=async e=>{const found=await parseFiles(e.target.files); if(found.length&&confirm("Opening this file will replace the current editor contents. Continue?")) load(found[0]); e.target.value="";};
 $("fileDashboard").onchange=async e=>{
   const found=await parseFiles(e.target.files);
   for(const r of found) {
-    const index=r.projectId&&isDate(r.week)?reports.findIndex(x=>x.projectId.trim().toLowerCase()===r.projectId.trim().toLowerCase()&&x.week===r.week):-1;
+    const index=r.projectId&&isDate(r.week)?reports.findIndex(x=>meetingKey(x)===meetingKey(r)&&x.week===r.week):-1;
     if(index>=0) {if(confirm(`${r.projectId} / ${r.week} already exists. Replace it?`)) reports[index]=r;} else reports.push(r);
   }
   e.target.value=""; renderDashboard();
@@ -819,7 +875,7 @@ function addMeetingReports(found) {
     if(!meetingOrder.includes(key)) meetingOrder.push(key);
     importedDates.push(r.week);
   }
-  if(rejected.length) alert(`These reports cannot be added: a Demand Number and valid Report Date are required, with at most 10 stakeholders and 10 tasks:\n${rejected.join("\n")}`);
+  if(rejected.length) alert(`These reports cannot be added: a Demand Number or LeanIX App ID and valid Report Date are required, with at most 10 stakeholders and 10 tasks:\n${rejected.join("\n")}`);
   $("meetingView").classList.add("hidden"); renderMeeting();
   if(importedDates.length) {$("meetingDate").value=meetingWeek(importedDates.sort().at(-1)); meetingIndex=0; renderMeeting();}
 }
